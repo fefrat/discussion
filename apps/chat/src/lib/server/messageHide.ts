@@ -11,6 +11,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { HIDE_REASONS, goneText, hiddenNoticeId, mayHide, type HideReason } from '$lib/groups/hidden';
 import { descriptionOf, fullText } from '$lib/groups/messageText';
 import { isGroup, isMessage } from '$lib/groups/model';
+import { writerOf } from './anonymous';
 import { adminDb } from './firebaseAdmin';
 import { getStatement } from './conversation';
 import { belongsTo } from './groupWrites';
@@ -52,8 +53,8 @@ export interface HiddenView {
 }
 
 const hiddenRef = (messageId: string) => adminDb.collection(HIDDEN).doc(messageId);
-const noticeRef = (message: Statement) =>
-	adminDb.collection(Collections.inAppNotifications).doc(hiddenNoticeId(message.creatorId, message.statementId));
+const noticeRef = (writerId: string, messageId: string) =>
+	adminDb.collection(Collections.inAppNotifications).doc(hiddenNoticeId(writerId, messageId));
 
 /** The group and the message, once this person is known to be allowed to hide it. */
 async function moderated(
@@ -195,7 +196,9 @@ export async function restoreMessage(user: SessionUser, groupId: string, message
 	});
 
 	await setCopies(messageId, kept.statement ?? '');
-	await noticeRef(message).delete().catch(logError('notice not removed'));
+	await writerOf(message)
+		.then((writerId) => noticeRef(writerId, messageId).delete())
+		.catch(logError('notice not removed'));
 	await forgetHidden(group, messageId).catch(logError('admins’ notices not removed'));
 }
 
@@ -206,8 +209,9 @@ const logError = (what: string) => (e: unknown) =>
 
 /** In the bell, with the reason. Not who did it: a writer should not have to argue with one admin. */
 async function tellWriter(group: Statement, message: Statement, reason: HideReason, now: number): Promise<void> {
+	const writerId = await writerOf(message);
 	const notice: NotificationType = {
-		userId: message.creatorId,
+		userId: writerId,
 		// The message and not the group, whose messages the bell leaves to the group's own count.
 		parentId: message.statementId,
 		parentStatement: group.statement,
@@ -218,7 +222,7 @@ async function tellWriter(group: Statement, message: Statement, reason: HideReas
 		creatorImage: null,
 		createdAt: now,
 		read: false,
-		notificationId: hiddenNoticeId(message.creatorId, message.statementId),
+		notificationId: hiddenNoticeId(writerId, message.statementId),
 		statementId: message.statementId,
 		viewedInList: false,
 		viewedInContext: false,
@@ -226,7 +230,7 @@ async function tellWriter(group: Statement, message: Statement, reason: HideReas
 		sourceApp: SourceApp.CHAT,
 		targetPath: `/g/${group.statementId}`,
 	};
-	await noticeRef(message).set(notice);
+	await noticeRef(writerId, message.statementId).set(notice);
 }
 
 /**

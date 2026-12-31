@@ -46,6 +46,7 @@ import { goneText } from '$lib/groups/hidden';
 import { descriptionOf, splitMessage } from '$lib/groups/messageText';
 import type { Mention } from '$lib/groups/mentions';
 import { slowModeOf, slowModePlace, waitsInSlowMode, type LastMessage } from '$lib/groups/slowMode';
+import { identityIn, underAlias } from './anonymous';
 import { writeInTurn } from './slowMode';
 import { refuseSuspended } from './suspensions';
 import type { SessionUser } from './writeActions';
@@ -334,7 +335,8 @@ async function audienceOf(message: Statement, groupId: string): Promise<MentionA
 
 /**
  * Post a plain chat message in a group. `id`: the one the sender's browser shows it with already.
- * Answers with what the browser needs to count down in slow mode.
+ * `nickname`: written anonymously, under this name. Answers with what the browser needs to
+ * count down in slow mode.
  */
 export async function sendGroupMessage(
 	user: SessionUser,
@@ -345,7 +347,8 @@ export async function sendGroupMessage(
 		replyToId,
 		branchOf,
 		mentions: claimed = [],
-	}: { id?: string; replyToId?: string; branchOf?: string; mentions?: Mention[] } = {},
+		nickname,
+	}: { id?: string; replyToId?: string; branchOf?: string; mentions?: Mention[]; nickname?: string } = {},
 ): Promise<LastMessage> {
 	const body = text.trim();
 	if (!body) throw error(400, 'Empty message');
@@ -372,7 +375,8 @@ export async function sendGroupMessage(
 
 	const [replyTarget, mentions] = await Promise.all([
 		replyToId ? getStatement(replyToId) : null,
-		checkMentions(body, claimed, groupId),
+		// Nobody is tagged by somebody they cannot see.
+		nickname ? [] : checkMentions(body, claimed, groupId),
 	]);
 	const { title, paragraphs } = splitMessage(body);
 	const base = createStatementObject({
@@ -389,7 +393,7 @@ export async function sendGroupMessage(
 	});
 	if (!base) throw error(500, 'Failed to build message');
 
-	const message: Statement = {
+	const signed: Statement = {
 		...base,
 		...(replyTarget && replyTarget.parentId === parentId
 			? {
@@ -405,14 +409,18 @@ export async function sendGroupMessage(
 	};
 
 	// `create`, not `set`: an id from a browser must never replace something that is there.
+	let message = signed;
 	const wait = waitsInSlowMode(role, communityRole) ? slowModeOf(group) : 0;
-	const at = await writeInTurn(user.uid, slowModePlace({ groupId, branchId: branch?.statementId }), wait, (tx) => {
+	const at = await writeInTurn(user.uid, slowModePlace({ groupId, branchId: branch?.statementId }), wait, async (tx) => {
+		const identity = await identityIn(tx, user.uid, { group, branch, messageId: signed.statementId, nickname });
+		message = identity ? underAlias(signed, identity) : signed;
+		identity?.save();
 		tx.create(adminDb.collection(STATEMENTS).doc(message.statementId), message);
 		writeParagraphs(tx, message, paragraphs);
 	});
 	const audience = await audienceOf(message, groupId);
 	const tagged = new Set(audience?.members.map((sub) => sub.userId));
-	await (branch ? afterBranchReply(message, branch, tagged) : afterGroupMessage(message, tagged));
+	await (branch ? afterBranchReply(message, branch, tagged, user.uid) : afterGroupMessage(message, tagged, user.uid));
 	if (audience) {
 		// Awaited: on the shared site nothing runs any more once the answer is sent.
 		await tellMentioned(message, group, audience, { branch }).catch(logMentionError);

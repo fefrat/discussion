@@ -4,6 +4,7 @@ import { Collections } from '@freedi/shared-types';
 import type { Evaluation, Statement } from '@freedi/shared-types';
 import { goneText } from '$lib/groups/hidden';
 import { canVoteOn, voteOf, type Vote, type Votes } from '$lib/groups/votes';
+import { writerOf } from './anonymous';
 import { adminDb } from './firebaseAdmin';
 import { withTimeout } from './conversation';
 import { messageToRespondTo } from './groupWrites';
@@ -19,7 +20,7 @@ const voteRef = (uid: string, messageId: string) =>
  */
 export async function setVote(user: SessionUser, groupId: string, messageId: string, vote: Vote): Promise<void> {
 	const message = await messageToRespondTo(user, groupId, messageId);
-	if (message.creatorId === user.uid) throw error(400, 'You cannot vote on your own message');
+	if ((await writerOf(message)) === user.uid) throw error(400, 'You cannot vote on your own message');
 
 	const messageRef = adminDb.collection(Collections.statements).doc(messageId);
 	const ref = voteRef(user.uid, messageId);

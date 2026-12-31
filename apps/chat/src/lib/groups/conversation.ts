@@ -4,6 +4,7 @@
  * and a stable colour per sender. No Svelte, no Firebase.
  */
 import type { Statement } from '@freedi/shared-types';
+import { nicknameOf } from './anonymous';
 import { isGroupQuestion } from './model';
 
 const MINUTE = 60_000;
@@ -67,6 +68,8 @@ export function layoutConversation(
 			// A question is a card, not a bubble: the run begins again after it.
 			isGroupQuestion(prev) ||
 			prev.creatorId !== message.creatorId ||
+			// Mine by name and mine under a nickname.
+			nicknameOf(prev) !== nicknameOf(message) ||
 			message.createdAt - prev.createdAt > RUN_GAP_MS;
 		const isUnread =
 			!!lastReadAt &&

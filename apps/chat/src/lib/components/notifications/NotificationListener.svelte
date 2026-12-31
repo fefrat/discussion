@@ -5,6 +5,7 @@
   running on every screen, whichever header that screen shows.
 -->
 <script lang="ts">
+	import { nameInWords } from '$lib/groups/anonymous';
 	import { onMount, untrack } from 'svelte';
 	import { t, tp } from '$lib/i18n';
 	import { Announced } from '$lib/announced';
@@ -75,7 +76,7 @@
 		// Signed out, or opened the group, while waiting for the answer.
 		if (gone || reading()) return;
 		announced.add(message.statementId, message.createdAt);
-		const sender = message.creator?.displayName;
+		const sender = nameInWords(message.creator?.displayName, $t);
 		const title = isAnnouncements(group) ? $t('Announcements') : group.statement;
 		const body = sender ? `${sender}: ${message.statement}` : message.statement;
 		void alertMe({ title, body, path: targetPath });
@@ -86,7 +87,8 @@
 
 	/** A toast for a new notice, e.g. an answer to a question I follow. */
 	async function announceNotice(notice: NotificationType) {
-		const { parentId, creatorName, text } = notice;
+		const { parentId, text } = notice;
+		const creatorName = nameInWords(notice.creatorName, $t);
 		// The shared projects also write a notice for every group message: that one has its toast.
 		const onScreen = () => page.url.pathname.endsWith(`/${parentId}`);
 		const tagsMe = isMentionNotice(notice);

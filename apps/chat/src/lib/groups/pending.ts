@@ -27,6 +27,7 @@ export function pendingMessage(
 	uid: string,
 	quoted: Statement | null,
 	mentions: Mention[],
+	nickname = '',
 ): Statement {
 	const now = Date.now();
 	const { title, paragraphs } = splitMessage(body);
@@ -39,6 +40,7 @@ export function pendingMessage(
 		description: descriptionOf(paragraphs) || undefined,
 		creatorId: uid,
 		mentions,
+		...(nickname && { chatNickname: nickname }),
 		createdAt: now,
 		lastUpdate: now,
 		replyTo: quoted

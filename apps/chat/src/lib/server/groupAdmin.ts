@@ -10,6 +10,7 @@ import { getStatement } from './conversation';
 import { rolesOf } from './groups';
 import { cleanName } from './groupWrites';
 import { addEvent, eventsOf, type GroupEvent } from '$lib/groups/events';
+import { allowsAnonymous } from '$lib/groups/anonymous';
 import { slowModeOf } from '$lib/groups/slowMode';
 import {
 	announcementsIdOf,
@@ -95,6 +96,22 @@ export async function setSlowMode(user: SessionUser, groupId: string, seconds: n
 			at: now,
 		};
 		tx.update(ref, { chatSlowMode: seconds, chatEvents: addEvent(eventsOf(group), event), lastUpdate: now });
+	});
+}
+
+/** Lets members write anonymously in a group, or not any more, with a grey line about it. What was written stays anonymous. */
+export async function setAnonymous(user: SessionUser, groupId: string, on: boolean): Promise<void> {
+	if (!isGroup(await managedBy(user, groupId))) throw error(400, 'Anonymous writing is for groups');
+
+	const ref = statementRef(groupId);
+	await adminDb.runTransaction(async (tx) => {
+		const group = (await tx.get(ref)).data() as Statement | undefined;
+		if (!group) throw error(404, 'Not found');
+		if (allowsAnonymous(group) === on) return;
+
+		const now = Date.now();
+		const event: GroupEvent = { id: getRandomUID(), kind: 'anonymous', on, byUid: user.uid, byName: user.displayName ?? 'Anonymous', at: now };
+		tx.update(ref, { chatAnonymous: on, chatEvents: addEvent(eventsOf(group), event), lastUpdate: now });
 	});
 }
 

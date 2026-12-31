@@ -7,6 +7,7 @@ import { error } from "@sveltejs/kit";
 import { Collections } from "@freedi/shared-types";
 import { FieldValue, type Transaction } from "firebase-admin/firestore";
 import type { Statement } from "@freedi/shared-types";
+import { writerOf } from "./anonymous";
 import { adminDb } from "./firebaseAdmin";
 import { getStatement } from "./conversation";
 import { readAccessOf } from "./groups";
@@ -14,6 +15,7 @@ import { MAX_MESSAGE_LENGTH } from "./groupWrites";
 import { checkMentions, mentionAudience, tellMentioned } from "./mentions";
 import { canPost, isGroup, isMessage } from "$lib/groups/model";
 import type { Mention } from "$lib/groups/mentions";
+import { nicknameOf } from "$lib/groups/anonymous";
 import { isHidden } from "$lib/groups/hidden";
 import {
   descriptionOf,
@@ -50,7 +52,7 @@ async function ownMessage(
   if (!inGroup) throw error(404, "Message not found");
 
   // Not even an admin changes what someone else wrote.
-  if (message.creatorId !== user.uid)
+  if ((await writerOf(message)) !== user.uid)
     throw error(403, "You can only change your own messages");
 
   // Someone who was banned, removed or demoted (Announcements) can no longer write here.
@@ -159,7 +161,8 @@ export async function editMessage(
 
   const mentions = await checkMentions(
     body,
-    claimed,
+    // Nobody is tagged by somebody they cannot see.
+    nicknameOf(message) ? [] : claimed,
     groupId,
     message.mentions,
   );

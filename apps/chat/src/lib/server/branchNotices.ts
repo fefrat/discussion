@@ -9,10 +9,11 @@ import type { NotificationType, Statement, StatementSubscription } from '@freedi
 import { branchFollowState } from '$lib/groups/branchFollow';
 import { fullText } from '$lib/groups/messageText';
 import { branchPath } from '$lib/groups/model';
+import { peopleIn } from './anonymous';
 import { adminDb } from './firebaseAdmin';
 import { othersIn, pushBody, pushTo, settingsOf } from './groupPush';
 
-export async function notifyBranch(reply: Statement, root: Statement, tagged = new Set<string>()): Promise<void> {
+export async function notifyBranch(reply: Statement, root: Statement, tagged = new Set<string>(), writerId = reply.creatorId): Promise<void> {
 	const [replies, follows] = await Promise.all([
 		adminDb.collection(Collections.statements).where('parentId', '==', root.statementId).get(),
 		adminDb.collection(Collections.statementsSubscribe).where('statementId', '==', root.statementId).get(),
@@ -21,9 +22,9 @@ export async function notifyBranch(reply: Statement, root: Statement, tagged = n
 	const followOf = new Map(
 		follows.docs.map((d) => d.data() as StatementSubscription).map((sub) => [sub.userId, sub] as const),
 	);
-	const inBranch = new Set([root.creatorId, ...replies.docs.map((d) => (d.data() as Statement).creatorId)]);
+	const inBranch = await peopleIn(root.statementId, [root.creatorId, ...replies.docs.map((d) => (d.data() as Statement).creatorId)]);
 	// Whoever left the group hears nothing more from it.
-	const members = (await othersIn(root.parentId, reply.creatorId))
+	const members = (await othersIn(root.parentId, writerId))
 		.filter(({ userId }) => {
 			if (tagged.has(userId)) return false;
 			const state = branchFollowState(followOf.get(userId), inBranch.has(userId), now);

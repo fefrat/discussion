@@ -3,6 +3,7 @@
   calls to rate; once it ended, the card itself says what was decided.
 -->
 <script lang="ts">
+	import { nameInWords } from '$lib/groups/anonymous';
 	import type { Statement } from '@freedi/shared-types';
 	import { lang, t, tp } from '$lib/i18n';
 	import { untilTime } from '$lib/groups/dates';
@@ -31,7 +32,7 @@
 	const decision = $derived(decisionOf(question));
 	const solutions = $derived(solutionCountOf(question));
 	const raters = $derived(raterCountOf(question));
-	const name = $derived(question.creator?.displayName ?? '');
+	const name = $derived(nameInWords(question.creator?.displayName, $t));
 	const timerAt = $derived(decision ? undefined : timerOf(question)?.at);
 	const deletable = $derived(canDelete && mine && othersSolutionCountOf(question) === 0);
 	const endable = $derived(canEnd && !decision && solutions > 0);

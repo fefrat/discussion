@@ -3,6 +3,7 @@
   member however many reported it, and under it what admins did lately.
 -->
 <script lang="ts">
+	import { nameInWords } from '$lib/groups/anonymous';
 	import { enhance } from '$app/forms';
 	import { HIDE_REASONS } from '$lib/groups/hidden';
 	import { clockTime, dayChip } from '$lib/groups/dates';
@@ -65,7 +66,7 @@
 		{#each reports ?? [] as item (item.id)}
 			<li class="reports__item">
 				<p class="reports__about">
-					<strong dir="auto">{item.aboutName}</strong>
+					<strong dir="auto">{nameInWords(item.aboutName, $t)}</strong>
 					<span>{item.kind === 'member' ? $t('A member was reported') : $t('A message was reported')}</span>
 				</p>
 				{#if item.gone}
@@ -122,7 +123,7 @@
 		<ul class="reports__who">
 			{#each actions as line, i (i)}
 				<li>
-					{$tp(ACTION_WORDS[line.action], { admin: line.byName, name: line.aboutName })}
+					{$tp(ACTION_WORDS[line.action], { admin: line.byName, name: nameInWords(line.aboutName, $t) })}
 					{#if line.reasons.length}· {line.reasons.map($t).join(', ')}{/if}
 					· {dayChip(line.at, $lang, $t)} {clockTime(line.at, $lang)}
 					{#if line.href}<a href={line.href}>{$t('Go to message')}</a>{/if}

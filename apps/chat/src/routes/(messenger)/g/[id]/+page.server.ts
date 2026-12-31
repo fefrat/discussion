@@ -39,6 +39,7 @@ export const actions: Actions = {
 				id: parseNewId(form.get('newId')),
 				replyToId: replyTo,
 				mentions: parseMentions(form.get('mentions')),
+				nickname: String(form.get('nickname') ?? '') || undefined,
 			});
 		} catch (e) {
 			return fail(statusOf(e), { error: messageOf(e, 'Failed to send'), text, ...lastMessageIn(e) });

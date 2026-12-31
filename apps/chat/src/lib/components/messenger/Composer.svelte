@@ -2,7 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import type { Statement } from '@freedi/shared-types';
-	import { t } from '$lib/i18n';
+	import { t, tp } from '$lib/i18n';
 	import { dirFor } from '$lib/chat/direction';
 	import { fitHeight } from '$lib/chat/fitHeight';
 	import { isHttpUrl } from '$lib/chat/links';
@@ -13,8 +13,10 @@
 	import { MentionPicks } from '$lib/groups/mentionPicks.svelte';
 	import type { MemberSummary } from '$lib/groups/model';
 	import Avatar from '$lib/components/Avatar.svelte';
+	import { nameInWords } from '$lib/groups/anonymous';
 	import EmojiPanel from '$lib/components/EmojiPanel.svelte';
 	import Icon from './Icon.svelte';
+	import NicknamePicker from './NicknamePicker.svelte';
 
 	let {
 		text = $bindable(''),
@@ -23,6 +25,8 @@
 		people = [],
 		disabled = false,
 		waiting = false,
+		anonymity,
+		nickname = $bindable(''),
 		inputEl = $bindable(),
 	}: {
 		text?: string;
@@ -34,10 +38,22 @@
 		disabled?: boolean;
 		/** Slow mode: I may write and save an edit, but not send a new message yet. */
 		waiting?: boolean;
+		/** Given where anonymous writing is on: `fixed` is my nickname in this branch, `named` says that I write in it by name. */
+		anonymity?: { groupId: string; inBranch: boolean; fixed: string | null; named: boolean };
+		/** The nickname that the next message is written under, or empty. */
+		nickname?: string;
 		inputEl?: HTMLTextAreaElement;
 	} = $props();
 
 	let emojiOpen = $state(false);
+	let choosing = $state(false);
+	const writingAs = $derived(anonymity ? (anonymity.fixed ?? nickname) : '');
+
+	function chooseNickname(chosen: string) {
+		nickname = chosen;
+		choosing = false;
+		inputEl?.focus();
+	}
 
 	// The 📎 window: an address, and optionally what it is.
 	let linkOpen = $state(false);
@@ -97,14 +113,16 @@
 	let refreshed = false;
 	const picks = new MentionPicks();
 
+	// Nobody is tagged by somebody they cannot see.
+	const taggable = $derived(writingAs && !editing ? [] : people);
 	const typing = $derived(mentionQuery(text, caret));
-	const matches = $derived(typing && typing.start !== closedAt ? matchPeople(people, typing.query) : []);
+	const matches = $derived(typing && typing.start !== closedAt ? matchPeople(taggable, typing.query) : []);
 	const current = $derived(Math.min(active, matches.length - 1));
 	// A full name typed by hand counts too; choosing only settles which of two people with one name is meant.
 	const mentions = $derived(
 		picks.taggedIn(
 			text,
-			people.map((p) => ({ uid: p.uid, name: p.displayName })),
+			taggable.map((p) => ({ uid: p.uid, name: p.displayName })),
 			editing?.mentions,
 		),
 	);
@@ -207,6 +225,9 @@
 		<EmojiPanel id="message-emojis" {inputEl} onclose={() => (emojiOpen = false)} />
 	</div>
 {/if}
+{#if choosing && anonymity && !editing}
+	<NicknamePicker groupId={anonymity.groupId} inBranch={anonymity.inBranch} onchoose={chooseNickname} onclose={() => (choosing = false)} />
+{/if}
 {#if matches.length > 0}
 	<ul class="composer__people" id="mention-people" role="listbox" aria-label={$t('Mention someone')}>
 		{#each matches as person, i (person.uid)}
@@ -228,7 +249,17 @@
 	</ul>
 {/if}
 <div class="composer">
-	<div class="composer__field">
+	<div class="composer__field" class:composer__field--anonymous={writingAs && !editing}>
+		{#if writingAs && !editing}
+			<div class="composer__as">
+				<Icon name="leaf" size={16} />
+				<span>{$tp('Writing as {{name}}, without your name', { name: nameInWords(writingAs, $t) })}</span>
+				{#if !anonymity?.fixed}
+					<button type="button" onclick={() => (nickname = '')} aria-label={$t('Write with my name')} title={$t('Write with my name')}><Icon name="close" size={18} /></button>
+				{/if}
+			</div>
+			<input type="hidden" name="nickname" value={writingAs} />
+		{/if}
 		{#if editing}
 			<div class="composer__reply composer__edit">
 				<span class="composer__reply-body">
@@ -243,7 +274,7 @@
 		{:else if replyTo}
 			<div class="composer__reply" style:--quoted={`var(--sender-${senderColour(replyTo.creatorId)})`}>
 				<span class="composer__reply-body">
-					<span class="composer__reply-name">{replyTo.creator?.displayName}</span>
+					<span class="composer__reply-name">{nameInWords(replyTo.creator?.displayName, $t)}</span>
 					<span class="composer__reply-text">{replyTo.statement}</span>
 				</span>
 				<button type="button" onclick={() => (replyTo = null)} aria-label={$t('Cancel reply')}>
@@ -310,6 +341,22 @@
 		>
 			<Icon name="paperclip" size={22} />
 		</button>
+		{#if anonymity && !anonymity.fixed && !editing}
+			{@const why = anonymity.named ? $t('You already write by name in this discussion') : $t('Write without your name')}
+			<button
+				type="button"
+				class="composer__emoji-toggle composer__attach"
+				class:composer__emoji-toggle--on={choosing || nickname}
+				aria-label={why}
+				title={why}
+				aria-expanded={choosing}
+				aria-controls="nicknames"
+				disabled={anonymity.named}
+				onclick={() => (choosing = !choosing)}
+			>
+				<Icon name="leaf" size={22} />
+			</button>
+		{/if}
 		<textarea
 			bind:this={inputEl}
 			bind:value={() => text, onTyped}
@@ -368,6 +415,35 @@
 			field-sizing: content;
 		}
 	}
+	.composer__field--anonymous {
+		outline: 2px solid var(--chat-unread);
+		outline-offset: -2px;
+	}
+	.composer__as {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 36px;
+		padding-inline: 16px 6px;
+		color: var(--chat-unread);
+		font-size: 0.85rem;
+		font-weight: 600;
+
+		span {
+			flex: 1;
+			min-width: 0;
+		}
+		button {
+			display: grid;
+			place-items: center;
+			width: 36px;
+			height: 36px;
+			border: none;
+			background: none;
+			color: var(--text-muted);
+			cursor: pointer;
+		}
+	}
 	.composer__row {
 		display: flex;
 		align-items: flex-end;
@@ -415,6 +491,10 @@
 
 		&--on {
 			color: var(--chat-unread);
+		}
+		&:disabled {
+			opacity: 0.4;
+			cursor: default;
 		}
 		&:focus-visible {
 			outline: 2px solid var(--chat-unread);

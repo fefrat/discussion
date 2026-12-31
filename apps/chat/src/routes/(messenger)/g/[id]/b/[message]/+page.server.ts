@@ -27,6 +27,7 @@ export const actions: Actions = {
 				replyToId,
 				branchOf: params.message,
 				mentions: parseMentions(form.get('mentions')),
+				nickname: String(form.get('nickname') ?? '') || undefined,
 			});
 		} catch (e) {
 			return fail(statusOf(e), { error: messageOf(e, 'Failed to send'), text, ...lastMessageIn(e) });

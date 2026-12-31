@@ -30,6 +30,7 @@ import { isHidden } from '$lib/groups/hidden';
 import { fullText, linesFrom } from '$lib/groups/messageText';
 import { slowModeOf, slowModePlace, waitsInSlowMode } from '$lib/groups/slowMode';
 import { getStatement } from './conversation';
+import { refuseAnonymousIn } from './anonymous';
 import { adminDb } from './firebaseAdmin';
 import { readAccessOf } from './groups';
 import { readParagraphs } from './messageBody';
@@ -203,6 +204,7 @@ function saveRating(tx: Transaction, user: SessionUser, questionId: string, solu
 export async function suggestSolution(user: SessionUser, groupId: string, questionId: string, value: string): Promise<string> {
 	const text = checkedText(value, MAX_SOLUTION_LENGTH);
 	const place = await groupFor(user, groupId, 'post');
+	await refuseAnonymousIn(user, questionId);
 	const solution = build(user, place.group, text, {
 		type: StatementType.option,
 		parentId: questionId,

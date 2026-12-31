@@ -11,10 +11,12 @@ import { withLines } from './messageBody';
 import { slowModePlace, type LastMessage } from '$lib/groups/slowMode';
 import type { Suspended } from '$lib/groups/suspensions';
 import { adminDb } from './firebaseAdmin';
+import { myAnonymity } from './anonymous';
 import { lastMessageOf } from './slowMode';
 import { suspensionOf } from './suspensions';
 import { getStatement, toStatement, withTimeout } from './conversation';
 import { votesOf } from './messageVotes';
+import { NOBODY, type MyAnonymity } from '$lib/groups/anonymous';
 import type { Votes } from '$lib/groups/votes';
 import { MAX_SOLUTIONS, isSolution, mayDecide, ratingOf, type Ratings } from '$lib/groups/questions';
 import {
@@ -289,6 +291,7 @@ export interface GroupLoad {
 	myLastRead: number;
 	/** When I last wrote here, for the wait in slow mode. */
 	lastMessage: LastMessage;
+	myAnonymity: MyAnonymity;
 }
 
 /** Everyone with a membership record at this group, split into active and waiting. */
@@ -402,14 +405,15 @@ async function messagesUnder(parentId: string): Promise<Statement[]> {
 export async function loadGroup(id: string, uid: string): Promise<GroupLoad> {
 	const base = await openGroup(id, uid);
 	const { isAdmin } = base;
-	if (!base.canRead) return { ...base, messages: [], myVotes: {}, waiting: [], members: [], communityAdmins: [], readByAllUpTo: null, myLastRead: 0, lastMessage: { at: null, now: Date.now() } };
+	if (!base.canRead) return { ...base, messages: [], myVotes: {}, waiting: [], members: [], communityAdmins: [], readByAllUpTo: null, myLastRead: 0, lastMessage: { at: null, now: Date.now() }, myAnonymity: NOBODY };
 
 	const messages = await messagesUnder(id);
-	const [{ active, waiting }, myVotes, communityAdmins, lastMessage] = await Promise.all([
+	const [{ active, waiting }, myVotes, communityAdmins, lastMessage, mine] = await Promise.all([
 		membersOf(id),
 		votesOf(uid, messages),
 		communityAdminsFor(base, base.community.statementId),
 		lastMessageOf(uid, slowModePlace({ groupId: id })),
+		myAnonymity(uid, id),
 	]);
 	const me = active.find((m) => m.uid === uid);
 
@@ -423,6 +427,7 @@ export async function loadGroup(id: string, uid: string): Promise<GroupLoad> {
 		readByAllUpTo: readByAllUpTo(active, uid),
 		myLastRead: me?.lastRead ?? 0,
 		lastMessage,
+		myAnonymity: mine,
 	};
 }
 
@@ -444,6 +449,7 @@ export interface BranchLoad {
 	isAnnouncements: boolean;
 	/** As in `GroupLoad`. */
 	lastMessage: LastMessage;
+	myAnonymity: MyAnonymity;
 }
 
 /** One message of a group with its replies, oldest first. Only for who may read the group. */
@@ -453,15 +459,16 @@ export async function loadBranch(messageId: string, uid: string): Promise<Branch
 	const [root] = await withLines([found]);
 	const { group, role, communityRole, canRead: readable, canPost, canReact, suspended, isAnnouncements } = await openGroup(root.parentId, uid);
 	if (!readable) throw error(403, 'Not allowed');
-	const [replies, { active }, communityAdmins, lastMessage] = await Promise.all([
+	const [replies, { active }, communityAdmins, lastMessage, mine] = await Promise.all([
 		messagesUnder(messageId),
 		membersOf(group.statementId),
 		communityAdminsFor({ role, communityRole }, group.parentId),
 		lastMessageOf(uid, slowModePlace({ groupId: group.statementId, branchId: messageId })),
+		myAnonymity(uid, group.statementId, root),
 	]);
 	const myVotes = await votesOf(uid, [root, ...replies]);
 
-	return { group, root, replies, myVotes, members: sortMembers(active, uid), communityAdmins, role, communityRole, canPost, canReact, suspended, isAnnouncements, lastMessage };
+	return { group, root, replies, myVotes, members: sortMembers(active, uid), communityAdmins, role, communityRole, canPost, canReact, suspended, isAnnouncements, lastMessage, myAnonymity: mine };
 }
 
 export interface QuestionLoad {

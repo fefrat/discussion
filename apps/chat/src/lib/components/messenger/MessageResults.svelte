@@ -1,5 +1,6 @@
 <!-- Messages with the words I typed: of one group, or of all my groups. Each opens its conversation there. -->
 <script lang="ts">
+	import { nameInWords } from '$lib/groups/anonymous';
 	import { lang, t } from '$lib/i18n';
 	import { listTime } from '$lib/groups/dates';
 	import { MIN_QUERY, cleanQuery, foundPath, type FoundMessage } from '$lib/groups/search';
@@ -61,7 +62,7 @@
 					<a class="result" href={foundPath(message)}>
 						<span class="result__top">
 							<span class="result__name" dir="auto">
-								{groupId ? message.writer : `${message.writer} · ${message.isAnnouncements ? $t('Announcements') : message.groupName}`}
+								{groupId ? nameInWords(message.writer, $t) : `${nameInWords(message.writer, $t)} · ${message.isAnnouncements ? $t('Announcements') : message.groupName}`}
 							</span>
 							<span class="result__time">{listTime(message.createdAt, $lang, $t)}</span>
 						</span>

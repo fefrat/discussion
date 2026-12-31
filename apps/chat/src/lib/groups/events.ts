@@ -29,6 +29,16 @@ export interface SlowModeEvent {
 	at: number;
 }
 
+/** An admin allowed anonymous writing, or turned it off. */
+export interface AnonymousEvent {
+	id: string;
+	kind: 'anonymous';
+	on: boolean;
+	byUid: string;
+	byName: string;
+	at: number;
+}
+
 /** A message became a question to the group, or the question was ended, with what was chosen (`questions.ts`), or opened again. */
 export interface QuestionEvent {
 	id: string;
@@ -42,7 +52,7 @@ export interface QuestionEvent {
 	at: number;
 }
 
-export type GroupEvent = RenameEvent | SlowModeEvent | QuestionEvent;
+export type GroupEvent = RenameEvent | SlowModeEvent | AnonymousEvent | QuestionEvent;
 
 /** A group's document with its grey lines. The field is this app's own, not in Freedi's types. */
 export type WithEvents = Statement & { chatEvents?: GroupEvent[] };
@@ -63,6 +73,7 @@ export function addEvent(events: GroupEvent[], event: GroupEvent): GroupEvent[] 
 const KNOWN_KINDS: Record<GroupEvent['kind'], true> = {
 	renamed: true,
 	slowMode: true,
+	anonymous: true,
 	asked: true,
 	decided: true,
 	reopened: true,
@@ -142,6 +153,13 @@ export function eventText(
 	const mine = event.byUid === myUid;
 	if (event.kind === 'slowMode') {
 		return { key: slowModeText(event, mine), params: { name: isolate(event.byName), time: timeWords(event.to) } };
+	}
+	if (event.kind === 'anonymous') {
+		const [byMe, byOther] = event.on
+			? ['You turned on anonymous writing', '{{name}} turned on anonymous writing']
+			: ['You turned off anonymous writing', '{{name}} turned off anonymous writing'];
+
+		return { key: mine ? byMe : byOther, params: { name: isolate(event.byName) } };
 	}
 	if ('questionId' in event) {
 		return { key: questionText(event, mine), params: { name: isolate(event.byName), question: isolate(event.question) } };

@@ -7,6 +7,7 @@
 	import type { ActionData, PageData } from './$types';
 	import { lang, t, tp } from '$lib/i18n';
 	import { updateScreen } from '$lib/screens';
+	import { allowsAnonymous, asMine, nicknameOf, type WithAnonymous } from '$lib/groups/anonymous';
 	import { layoutConversation } from '$lib/groups/conversation';
 	import { dayChip } from '$lib/groups/dates';
 	import { goneText, mayHide } from '$lib/groups/hidden';
@@ -47,6 +48,9 @@
 	let pending = $state<Statement[]>([]);
 	let replyTo = $state<Statement | null>(null);
 	let text = $state('');
+	/** The nickname for my next message, and my anonymous messages of a moment ago. */
+	let nickname = $state('');
+	let sentAnonymously = $state<string[]>([]);
 	let sending = $state(false);
 	let scrollEl: HTMLDivElement | undefined = $state();
 	let inputEl: HTMLTextAreaElement | undefined = $state();
@@ -59,13 +63,14 @@
 	const groupId = $derived(data.group.statementId);
 	const rootId = $derived(data.root.statementId);
 	const accessScope = $derived(data.group.accessScope);
-	const slowSeconds = $derived(slowModeOf(liveGroup?.statementId === groupId ? liveGroup : data.group));
+	const group = $derived(liveGroup?.statementId === groupId ? liveGroup : data.group);
+	const slowSeconds = $derived(slowModeOf(group));
 	const slowExempt = $derived(!waitsInSlowMode(data.role, data.communityRole));
 	const myWait = $derived(slowExempt ? 0 : slowSeconds);
 	const slow = new SlowModeWait(() => myWait);
 	$effect.pre(() => slow.open(rootId, data.fromMemory ? undefined : data.lastMessage));
 
-	const root = $derived(liveRoot ? withLines(liveRoot) : data.root);
+	const root = $derived(asMine([liveRoot ? withLines(liveRoot) : data.root], data.uid, data.myAnonymity.aliases)[0]);
 	const rootGone = $derived(goneText(root));
 	/** The message became a question: what was written here stays, and new ideas are solutions there. */
 	const closed = $derived(isGroupQuestion(root));
@@ -74,7 +79,7 @@
 		const confirmed = live ?? data.replies;
 		const known = new Set(confirmed.map((m) => m.statementId));
 
-		return [...confirmed, ...pending.filter((p) => !known.has(p.statementId))];
+		return asMine([...confirmed, ...pending.filter((p) => !known.has(p.statementId))], data.uid, data.myAnonymity.aliases, sentAnonymously);
 	});
 	const pendingIds = $derived(new Set(pending.map((p) => p.statementId)));
 	const rows = $derived(layoutConversation(replies, data.uid));
@@ -100,7 +105,7 @@
 	const askReport = (message: Statement) => (reporting = { kind: 'message', id: message.statementId });
 	const names = $derived(
 		new Map([
-			...[root, ...replies].map((m) => [m.creatorId, m.creator?.displayName ?? ''] as const),
+			...[root, ...replies].filter((m) => !nicknameOf(m)).map((m) => [m.creatorId, m.creator?.displayName ?? ''] as const),
 			...data.members.map((m) => [m.uid, m.displayName] as const),
 		]),
 	);
@@ -138,6 +143,8 @@
 		withLines = linesFrom([]);
 		pending = [];
 		replyTo = null;
+		nickname = '';
+		sentAnonymously = [];
 		own.reset();
 		moderating = null;
 		reporting = null;
@@ -157,8 +164,8 @@
 			if (!message) return;
 			if (changedId === inGroup) {
 				liveGroup = message;
-				const { chatSlowMode } = message as WithSlowMode;
-				updateScreen(`b/${id}`, (branch) => ({ ...branch, group: { ...branch.group, chatSlowMode } }));
+				const { chatSlowMode, chatAnonymous } = message as WithSlowMode & WithAnonymous;
+				updateScreen(`b/${id}`, (branch) => ({ ...branch, group: { ...branch.group, chatSlowMode, chatAnonymous } }));
 
 				return;
 			}
@@ -229,7 +236,7 @@
 
 <div class="thread" bind:this={scrollEl} onscroll={onScroll}>
 	{#if form && 'error' in form && form.error && !('lastMessage' in form)}
-		<p class="thread__error" role="alert">{form.error}</p>
+		<p class="thread__error" role="alert">{$t(form.error)}</p>
 	{/if}
 	<div class="thread__root">{@render bubble(root, true)}</div>
 	<p class="thread__chip">
@@ -266,7 +273,9 @@
 			use:enhance={({ formData }) => {
 				const saveEdit = own.saveEdit();
 				if (saveEdit) return saveEdit;
-				const mine = pendingMessage(root.statementId, String(formData.get('text') ?? '').trim(), data.uid, replyTo, parseMentions(formData.get('mentions')));
+				const as = String(formData.get('nickname') ?? '');
+				const mine = pendingMessage(root.statementId, String(formData.get('text') ?? '').trim(), data.uid, replyTo, parseMentions(formData.get('mentions')), as);
+				if (as) sentAnonymously = [...sentAnonymously, mine.statementId];
 				formData.set('newId', mine.statementId);
 				pending = [...pending, mine];
 				text = '';
@@ -292,7 +301,7 @@
 			}}
 		>
 			<SlowModeNote seconds={slowSeconds} exempt={slowExempt} wait={slow} />
-			<Composer {people} bind:text bind:replyTo bind:editing={own.editing} bind:inputEl disabled={sending || own.saving} waiting={slow.left > 0 || (sending && myWait > 0)} />
+			<Composer anonymity={allowsAnonymous(group) ? { groupId, inBranch: true, fixed: data.myAnonymity.nickname, named: data.myAnonymity.named } : undefined} bind:nickname {people} bind:text bind:replyTo bind:editing={own.editing} bind:inputEl disabled={sending || own.saving} waiting={slow.left > 0 || (sending && myWait > 0)} />
 		</form>
 	{:else if data.isAnnouncements && !data.suspended}
 		<p class="thread__note">{$t('Only admins can send messages')}</p>

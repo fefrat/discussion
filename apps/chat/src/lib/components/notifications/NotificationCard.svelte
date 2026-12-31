@@ -4,6 +4,7 @@
   navigates to the discussion and marks the notification read.
 -->
 <script lang="ts">
+	import { nameInWords } from '$lib/groups/anonymous';
 	import { t, tp } from '$lib/i18n';
 	import { noticeLink } from '$lib/noticeLink';
 	import { noticeInWords } from '$lib/groups/hidden';
@@ -80,7 +81,7 @@
 
 	<span class="ncard__body">
 		<span class="ncard__head">
-			<span class="ncard__name">{stored.creatorName}</span>
+			<span class="ncard__name">{nameInWords(stored.creatorName, $t)}</span>
 			{#if !isHiddenNotice}<span class="ncard__action">{actionLabel}</span>{/if}
 			<span class="ncard__time">· {relativeTime(notification.createdAt)}</span>
 		</span>

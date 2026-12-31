@@ -6,6 +6,7 @@
 	import { Role, type Statement } from '@freedi/shared-types';
 	import type { ActionData, PageData } from './$types';
 	import { lang, t, tp } from '$lib/i18n';
+	import { allowsAnonymous, asMine, nicknameOf, type WithAnonymous } from '$lib/groups/anonymous';
 	import { markGroupsSeen } from '$lib/groups/markSeen';
 	import { updateScreen } from '$lib/screens';
 	import { dayChip } from '$lib/groups/dates';
@@ -63,6 +64,9 @@
 	/** The message I was asked to turn into a question. */
 	let asking = $state<Statement | null>(null);
 	let text = $state('');
+	/** The nickname for my next message, and my anonymous messages of a moment ago. */
+	let nickname = $state('');
+	let sentAnonymously = $state<string[]>([]);
 	let sending = $state(false);
 	let scrollEl: HTMLDivElement | undefined = $state();
 	let inputEl: HTMLTextAreaElement | undefined = $state();
@@ -101,7 +105,7 @@
 		const first = confirmed[0]?.createdAt ?? 0;
 		const earlier = older?.messages.filter((m) => m.createdAt <= first && !known.has(m.statementId)) ?? [];
 
-		return [...earlier, ...confirmed, ...pending.filter((p) => !known.has(p.statementId))];
+		return asMine([...earlier, ...confirmed, ...pending.filter((p) => !known.has(p.statementId))], data.uid, data.myAnonymity.aliases, sentAnonymously);
 	});
 	const newBelow = $derived.by(() => {
 		const since = belowSince;
@@ -143,14 +147,16 @@
 	/** Who may hide it has no need to report it. */
 	const mayReport = (message: Statement) =>
 		(data.canReact || data.suspended !== null) && message.creatorId !== data.uid && !pendingIds.has(message.statementId) && !mayModerate(message);
+	/** A question shows and tells who did what with it: not for my anonymous messages yet. */
+	const isMineUnderNickname = (message: Statement) => message.creatorId === data.uid && nicknameOf(message) !== null;
 	/** My own message, or as an admin anybody's. */
 	const mayAsk = (message: Statement) =>
-		data.canPost && !pendingIds.has(message.statementId) && (message.creatorId === data.uid || data.isAdmin);
+		data.canPost && !pendingIds.has(message.statementId) && !isMineUnderNickname(message) && (message.creatorId === data.uid || data.isAdmin);
 	let reporting = $state<ReportTarget | null>(null);
 	const askReport = (message: Statement) => (reporting = { kind: 'message', id: message.statementId });
 	const names = $derived(
 		new Map([
-			...messages.map((m) => [m.creatorId, m.creator?.displayName ?? ''] as const),
+			...messages.filter((m) => !nicknameOf(m)).map((m) => [m.creatorId, m.creator?.displayName ?? ''] as const),
 			...data.members.map((m) => [m.uid, m.displayName] as const),
 		]),
 	);
@@ -259,8 +265,8 @@
 		liveGroup = next;
 		const { statement } = next;
 		const chatEvents = eventsOf(next);
-		const { chatSlowMode } = next as WithSlowMode;
-		const changed = { statement, chatEvents, chatSlowMode };
+		const { chatSlowMode, chatAnonymous } = next as WithSlowMode & WithAnonymous;
+		const changed = { statement, chatEvents, chatSlowMode, chatAnonymous };
 		updateScreen(`g/${id}`, (screen) => ({ ...screen, group: { ...screen.group, ...changed } }));
 		if (stick) scrollToEnd(true);
 	}
@@ -280,6 +286,8 @@
 		belowSince = null;
 		pending = [];
 		replyTo = null;
+		nickname = '';
+		sentAnonymously = [];
 		asking = null;
 		own.reset();
 		moderating = null;
@@ -395,7 +403,8 @@
 
 	/** Show my message at once with a clock; the server copy replaces it. */
 	function addPending(body: string, quoted: Statement | null, mentions: Mention[]): string {
-		const message = pendingMessage(data.group.statementId, body, data.uid, quoted, mentions);
+		const message = pendingMessage(data.group.statementId, body, data.uid, quoted, mentions, nickname);
+		if (nickname) sentAnonymously = [...sentAnonymously, message.statementId];
 		pending = [...pending, message];
 
 		return message.statementId;
@@ -428,7 +437,7 @@
 
 <div class="conversation" bind:this={scrollEl} onscroll={onScroll}>
 	{#if form && 'error' in form && form.error && !('lastMessage' in form)}
-		<p class="conversation__error" role="alert">{form.error}</p>
+		<p class="conversation__error" role="alert">{$t(form.error)}</p>
 	{/if}
 
 	{#if data.isAdmin && data.waiting.length > 0}
@@ -475,7 +484,7 @@
 					{/if}
 					<li class:conversation__item--highlight={highlighted === row.message.statementId}>
 						{#if isGroupQuestion(row.message)}
-						<QuestionCard question={row.message} {mine} canDelete={data.canPost} canEnd={data.canReact && (mine || data.isAdmin)} href={questionPath(groupId, row.message.statementId)} />
+						<QuestionCard question={row.message} mine={mine && !isMineUnderNickname(row.message)} canDelete={data.canPost} canEnd={data.canReact && ((mine && !isMineUnderNickname(row.message)) || data.isAdmin)} href={questionPath(groupId, row.message.statementId)} />
 						{:else}
 						<MessageBubble
 							message={row.message}
@@ -577,7 +586,11 @@
 					return async ({ result, update }) => {
 						slow.answered(result);
 						sending = false;
-						if (result.type === 'success') live = null;
+						// Each message in the group's conversation is a choice of its own.
+						if (result.type === 'success') {
+							live = null;
+							nickname = '';
+						}
 						else {
 							own.cancelEdit();
 							text = putBack(String(formData.get('text') ?? ''), text);
@@ -590,7 +603,7 @@
 				}}
 			>
 				<SlowModeNote seconds={slowSeconds} exempt={slowExempt} wait={slow} />
-				<Composer {people} bind:text bind:replyTo bind:editing={own.editing} bind:inputEl disabled={sending || own.saving} waiting={slow.left > 0 || (sending && myWait > 0)} />
+				<Composer anonymity={allowsAnonymous(group) ? { groupId, inBranch: false, fixed: null, named: false } : undefined} bind:nickname {people} bind:text bind:replyTo bind:editing={own.editing} bind:inputEl disabled={sending || own.saving} waiting={slow.left > 0 || (sending && myWait > 0)} />
 			</form>
 		{:else if data.suspended}<!-- Said above. -->
 		{:else if data.isAnnouncements}

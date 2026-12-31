@@ -3,6 +3,7 @@
 	import { isRTL, lang, t, tp } from '$lib/i18n';
 	import { lastLineDirection } from '$lib/chat/direction';
 	import { clockTime } from '$lib/groups/dates';
+	import { nameInWords, nicknameOf } from '$lib/groups/anonymous';
 	import { goneText, isHidden } from '$lib/groups/hidden';
 	import { fullText } from '$lib/groups/messageText';
 	import { summarize, type Reactions } from '$lib/groups/reactions';
@@ -74,6 +75,7 @@
 	const summary = $derived(summarize(reactions));
 
 	const time = $derived(clockTime(message.createdAt, $lang));
+	const anonymous = $derived(nicknameOf(message) !== null);
 	const edited = $derived(Boolean(message.editedAt));
 	// Deleted or hidden: the bubble stays in place, but nothing can be done with it.
 	const goneKey = $derived(goneText(message));
@@ -156,7 +158,9 @@
 >
 	{#if showSender && !mine}
 		<span class="msg__avatar">
-			{#if firstInRun}
+			{#if firstInRun && anonymous}
+				<span class="msg__leaf"><Icon name="leaf" size={18} /></span>
+			{:else if firstInRun}
 				<Avatar name={message.creator?.displayName} photoURL={message.creator?.photoURL ?? null} size={30} />
 			{/if}
 		</span>
@@ -164,13 +168,13 @@
 
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="msg__bubble" bind:this={bubbleEl} oncontextmenu={onContextMenu}>
-		{#if showSender && !mine && firstInRun}
-			<span class="msg__sender">{message.creator?.displayName}</span>
+		{#if showSender && firstInRun && (anonymous || !mine)}
+			<span class="msg__sender">{nameInWords(nicknameOf(message) ?? message.creator?.displayName, $t)}{#if anonymous}<span class="msg__anonymous">&nbsp;· {$t('anonymous')}</span>{/if}</span>
 		{/if}
 
 		{#if message.replyTo && !gone}
 			<button type="button" class="msg__quote" onclick={() => onQuoteClick?.(message.replyTo!.statementId)}>
-				<span class="msg__quote-name">{message.replyTo.creatorDisplayName}</span>
+				<span class="msg__quote-name">{nameInWords(message.replyTo.creatorDisplayName, $t)}</span>
 				<span class="msg__quote-text">{message.replyTo.statement || $t((quoted && goneText(quoted)) ?? 'This message was deleted')}</span>
 			</button>
 		{/if}
@@ -250,6 +254,19 @@
 </div>
 
 <style lang="scss">
+	.msg__leaf {
+		display: grid;
+		place-items: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		background: color-mix(in srgb, var(--sender) 22%, var(--chat-bar));
+		color: var(--sender);
+	}
+	.msg__anonymous {
+		color: var(--text-muted);
+		font-weight: 400;
+	}
 	.msg {
 		display: flex;
 		align-items: flex-start;

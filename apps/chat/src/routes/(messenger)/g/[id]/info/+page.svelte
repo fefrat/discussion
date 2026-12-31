@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { ActionData, PageData } from './$types';
 	import { t, tp } from '$lib/i18n';
+	import AnonymousSetting from '$lib/components/groups/AnonymousSetting.svelte';
+	import { allowsAnonymous } from '$lib/groups/anonymous';
 	import GroupLevelChoice from '$lib/components/groups/GroupLevelChoice.svelte';
 	import GroupIcon from '$lib/components/groups/GroupIcon.svelte';
 	import InviteLink from '$lib/components/groups/InviteLink.svelte';
@@ -78,6 +80,7 @@
 		{#if data.isAdmin && !data.isAnnouncements}
 			<RenameContainer name={data.group.statement} />
 			<SlowModeSetting seconds={slowModeOf(data.group)} />
+			<AnonymousSetting on={allowsAnonymous(data.group)} />
 		{/if}
 	</section>
 

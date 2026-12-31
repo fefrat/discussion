@@ -4,6 +4,7 @@
   pane, next to the open conversation.
 -->
 <script lang="ts">
+	import { nameInWords } from '$lib/groups/anonymous';
 	import type { ChatRow } from '$lib/server/groups';
 	import { lang, t } from '$lib/i18n';
 	import { listTime } from '$lib/groups/dates';
@@ -106,7 +107,7 @@
 										{#if mine}
 											<span class="chat-row__tick"><Icon name="check" size={16} /></span>{$t('You')}:
 										{:else}
-											{last.creator?.displayName}:
+											{nameInWords(last.creator?.displayName, $t)}:
 										{/if}
 										{last.statement}
 									{:else if row.communityName}

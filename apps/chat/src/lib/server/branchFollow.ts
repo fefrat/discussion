@@ -8,6 +8,7 @@ import { Collections, Role } from '@freedi/shared-types';
 import type { NotificationSettings, Statement, StatementSubscription } from '@freedi/shared-types';
 import { FREQUENCY_OF, branchFollowState, type BranchChoice, type BranchFollowState } from '$lib/groups/branchFollow';
 import { isGroup, isMessage, subscriptionIdOf } from '$lib/groups/model';
+import { myAnonymity, writerOf } from './anonymous';
 import { adminDb } from './firebaseAdmin';
 import { getStatement } from './conversation';
 import { readAccessOf } from './groups';
@@ -27,7 +28,7 @@ async function branchOf(user: SessionUser, groupId: string, messageId: string): 
 
 /** Wrote the message, or replied to it. */
 async function takesPart(uid: string, message: Statement): Promise<boolean> {
-	if (message.creatorId === uid) return true;
+	if ((await writerOf(message)) === uid) return true;
 	const mine = await adminDb
 		.collection(Collections.statements)
 		.where('parentId', '==', message.statementId)
@@ -35,7 +36,7 @@ async function takesPart(uid: string, message: Statement): Promise<boolean> {
 		.limit(1)
 		.get();
 
-	return !mine.empty;
+	return !mine.empty || (await myAnonymity(uid, message.parentId, message)).nickname !== null;
 }
 
 export async function getBranchFollow(user: SessionUser, groupId: string, messageId: string): Promise<BranchFollowState> {
